@@ -1,0 +1,6 @@
+{
+  "name": "LearnSmart AI",
+  "description": "AI-powered knowledge retention tracker, personalized revision planner, and Gemini quiz generator for students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

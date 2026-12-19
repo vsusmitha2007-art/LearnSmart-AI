@@ -1,0 +1,102 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Montserrat", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-lavender-bg: #EDE7F6;
+  --color-lavender-secondary: #D8C9EE;
+  --color-lavender-accent: #B9A5D6;
+  --color-lavender-text: #655477;
+  --color-lavender-ink: #2E233B;
+  --color-lavender-deep: #5B447E;
+  --color-lavender-deep-hover: #493568;
+}
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #EDE7F6;
+  --bg-surface: #FFFFFF;
+  --bg-surface-soft: #F7F4FB;
+  --bg-sidebar: #F4EFFB;
+  --bg-active: #D8C9EE;
+  --border-subtle: rgba(101, 84, 119, 0.14);
+  --text-primary: #2E233B;
+  --text-secondary: #655477;
+  --text-muted: #766588;
+  --accent-primary: #5B447E;
+  --accent-soft: #B9A5D6;
+  --shadow-card: 0 2px 10px -2px rgba(73, 53, 104, 0.06), 0 1px 2px rgba(73, 53, 104, 0.04);
+}
+
+.dark {
+  color-scheme: dark;
+  --bg-canvas: #15111D;
+  --bg-surface: #1F192A;
+  --bg-surface-soft: #271F35;
+  --bg-sidebar: #1B1524;
+  --bg-active: #342847;
+  --border-subtle: rgba(216, 201, 238, 0.14);
+  --text-primary: #F2ECF9;
+  --text-secondary: #C6B9D8;
+  --text-muted: #9E8EB5;
+  --accent-primary: #B9A5D6;
+  --accent-soft: #6C558F;
+  --shadow-card: 0 2px 12px -2px rgba(0, 0, 0, 0.35);
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.lavender-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  border-radius: 1rem;
+}
+
+.lavender-card-soft {
+  background-color: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.875rem;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.headline-balance {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(101, 84, 119, 0.25);
+  border-radius: 9999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(216, 201, 238, 0.22);
+}
