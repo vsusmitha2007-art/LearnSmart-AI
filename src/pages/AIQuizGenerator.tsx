@@ -72,6 +72,7 @@ export const AIQuizGenerator: React.FC<AIQuizGeneratorProps> = ({
   const [topic, setTopic] = useState('');
   const [sourceText, setSourceText] = useState('');
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [extractMeta, setExtractMeta] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [selectedTypes, setSelectedTypes] = useState<QuestionType[]>(['mcq', 'true_false']);
@@ -135,15 +136,25 @@ export const AIQuizGenerator: React.FC<AIQuizGeneratorProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setExtractError(null);
+    setExtractMeta(null);
     setExtracting(true);
     try {
       const result = await extractMaterialText(file);
       setUploadedFileName(result.fileName);
       setSourceText(result.extractedText);
+      const sourceLabel =
+        result.source === 'pdf-text'
+          ? 'PDF text'
+          : result.source === 'gemini-pdf'
+            ? 'PDF OCR (Gemini)'
+            : 'Notes text';
+      const pagesLabel = result.pageCount ? ` · ${result.pageCount} page${result.pageCount === 1 ? '' : 's'}` : '';
+      setExtractMeta(`${sourceLabel}${pagesLabel} · ${result.charCount.toLocaleString()} chars`);
       notify(`Extracted ${result.charCount.toLocaleString()} characters from ${result.fileName}.`);
     } catch (err) {
       setExtractError(err instanceof Error ? err.message : 'Unable to read file.');
       setUploadedFileName(null);
+      setExtractMeta(null);
     } finally {
       setExtracting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -416,22 +427,36 @@ export const AIQuizGenerator: React.FC<AIQuizGeneratorProps> = ({
               </div>
 
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-semibold text-[#655477] dark:text-[#C6B9D8]">
-                    Upload PDF or Notes (.pdf, .txt, .md, .csv)
+                    Upload PDF or Notes (.pdf, .txt, .md, .csv, .json · up to 10 MB)
                   </label>
                   {uploadedFileName && (
-                    <span className="inline-flex items-center gap-1 text-xs text-[#5B447E] dark:text-[#B9A5D6]">
-                      <FileText className="h-3.5 w-3.5" />
-                      {uploadedFileName}
-                    </span>
+                    <div className="inline-flex items-center gap-2 text-xs text-[#5B447E] dark:text-[#B9A5D6]">
+                      <span className="inline-flex items-center gap-1 max-w-[180px] truncate">
+                        <FileText className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{uploadedFileName}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadedFileName(null);
+                          setExtractMeta(null);
+                          setSourceText('');
+                          setExtractError(null);
+                        }}
+                        className="font-semibold hover:underline"
+                      >
+                        Clear
+                      </button>
+                    </div>
                   )}
                 </div>
 
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,.txt,.md,.csv,.json"
+                  accept=".pdf,.txt,.md,.csv,.json,application/pdf,text/plain,text/markdown,text/csv,application/json"
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -453,8 +478,19 @@ export const AIQuizGenerator: React.FC<AIQuizGeneratorProps> = ({
                     </>
                   )}
                 </button>
+                {extractMeta && !extractError && (
+                  <p className="mt-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+                    {extractMeta}
+                  </p>
+                )}
                 {extractError && (
-                  <p className="mt-1.5 text-xs text-rose-700 dark:text-rose-300">{extractError}</p>
+                  <div
+                    role="alert"
+                    className="mt-2 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+                  >
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{extractError}</span>
+                  </div>
                 )}
               </div>
 

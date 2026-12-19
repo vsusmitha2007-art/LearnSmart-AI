@@ -13,22 +13,79 @@ export interface GeminiHealth {
   model: string;
 }
 
+export interface ExtractMaterialResult {
+  fileName: string;
+  extractedText: string;
+  source: 'text' | 'pdf-text' | 'gemini-pdf';
+  pageCount?: number;
+  charCount: number;
+}
+
+const MAX_CLIENT_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+
+/**
+ * Safely parses an HTTP response as JSON without throwing opaque
+ * `Unexpected token ... is not valid JSON` syntax errors when the server
+ * or a reverse proxy returns plain text or HTML.
+ */
+async function safeParseJsonResponse<T>(res: Response, fallbackError: string): Promise<T> {
+  const rawText = await res.text();
+  const contentType = res.headers.get('content-type') || '';
+
+  let parsed: unknown = null;
+  const trimmed = rawText.trim();
+
+  if (trimmed) {
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      // Response was not valid JSON (e.g. proxy error page, gateway timeout, or HTML error)
+      if (res.status === 413) {
+        throw new Error('The uploaded file is too large for the server. Please keep files under 10 MB.');
+      }
+      if (res.status === 502 || res.status === 504) {
+        throw new Error('The server timed out while processing the request. Please try again with a smaller file.');
+      }
+      if (res.status === 404) {
+        throw new Error('Upload service endpoint was not found. Please restart the server.');
+      }
+      const isHtml = contentType.includes('text/html') || /^<!doctype|^<html/i.test(trimmed);
+      if (isHtml) {
+        throw new Error(`${fallbackError} (Server returned an HTML error page, status ${res.status}).`);
+      }
+      const snippet = trimmed.replace(/\s+/g, ' ').slice(0, 140);
+      throw new Error(`${fallbackError} (${snippet || `HTTP ${res.status}`}).`);
+    }
+  }
+
+  if (!res.ok) {
+    const errObj = parsed as { error?: string; code?: string } | null;
+    const err = new Error(errObj?.error || `${fallbackError} (HTTP ${res.status}).`) as Error & {
+      code?: string;
+    };
+    err.code = errObj?.code;
+    throw err;
+  }
+
+  if (parsed === null || typeof parsed !== 'object') {
+    throw new Error(`${fallbackError} (Empty or invalid server response).`);
+  }
+
+  return parsed as T;
+}
+
 export async function checkGeminiHealth(): Promise<GeminiHealth> {
   try {
     const res = await fetch('/api/health');
     if (!res.ok) return { ok: false, geminiConfigured: false, model: '' };
-    return await res.json();
+    const data = await safeParseJsonResponse<GeminiHealth>(res, 'Health check failed');
+    return data;
   } catch {
     return { ok: false, geminiConfigured: false, model: '' };
   }
 }
 
-export async function extractMaterialText(file: File): Promise<{
-  fileName: string;
-  extractedText: string;
-  source: string;
-  charCount: number;
-}> {
+export async function extractMaterialText(file: File): Promise<ExtractMaterialResult> {
   const lower = file.name.toLowerCase();
   const isText =
     lower.endsWith('.txt') ||
@@ -39,40 +96,36 @@ export async function extractMaterialText(file: File): Promise<{
 
   if (!isText && !isPdf) {
     throw new Error(
-      `Unsupported file format ("${file.name}"). Upload a PDF, TXT, MD, or CSV file.`
+      `Unsupported file format ("${file.name}"). Upload a PDF, TXT, MD, CSV, or JSON file.`
     );
   }
 
-  if (file.size > 7 * 1024 * 1024) {
-    throw new Error('File exceeds the 7 MB limit. Please upload a smaller document.');
+  if (file.size === 0) {
+    throw new Error(`"${file.name}" is empty. Please choose a file with readable content.`);
   }
 
-  let body: Record<string, string>;
-  if (isText) {
-    const textContent = await file.text();
-    body = { fileName: file.name, mimeType: file.type || 'text/plain', textContent };
-  } else {
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-    }
-    const base64Data = btoa(binary);
-    body = { fileName: file.name, mimeType: 'application/pdf', base64Data };
+  if (file.size > MAX_CLIENT_UPLOAD_BYTES) {
+    throw new Error('File exceeds the 10 MB limit. Please upload a smaller document.');
   }
+
+  // Send the raw file using FormData (multipart/form-data) to avoid base64 inflation
+  const formData = new FormData();
+  formData.append('file', file, file.name);
 
   const res = await fetch('/api/quiz/extract', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: formData,
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || 'Could not extract text from uploaded file.');
+  const data = await safeParseJsonResponse<ExtractMaterialResult>(
+    res,
+    'Could not extract text from uploaded file'
+  );
+
+  if (typeof data.extractedText !== 'string' || !data.extractedText.trim()) {
+    throw new Error('No readable text could be extracted from the uploaded file.');
   }
+
   return data;
 }
 
@@ -94,18 +147,22 @@ export async function generateQuizViaApi(params: GenerateQuizParams): Promise<Ge
     body: JSON.stringify(params),
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    const err = new Error(data?.error || 'Failed to generate quiz.') as Error & { code?: string };
-    err.code = data?.code;
-    throw err;
+  const data = await safeParseJsonResponse<{
+    title?: string;
+    questions?: QuizQuestion[];
+    studyTip?: string;
+    generatedAt?: string;
+  }>(res, 'Failed to generate quiz');
+
+  if (!Array.isArray(data.questions) || data.questions.length === 0) {
+    throw new Error('Gemini returned no valid quiz questions. Please try again.');
   }
 
   return {
     id: `quiz-${Date.now()}`,
     title: data.title || `${params.topic || 'Study Notes'} Quiz`,
     topic: params.topic || 'Uploaded Notes',
-    questions: (data.questions || []) as QuizQuestion[],
+    questions: data.questions,
     studyTip: data.studyTip || 'Review incorrect answers within 24 hours to strengthen recall.',
     responseStyle: params.responseStyle,
     adaptive: params.adaptive,
@@ -129,20 +186,22 @@ export async function sendQuizChatViaApi(params: {
       contextTopic: params.contextTopic,
     }),
   });
-  const data = await res.json();
-  if (!res.ok) {
-    const err = new Error(data?.error || 'Unable to reach quiz assistant.') as Error & {
-      code?: string;
-    };
-    err.code = data?.code;
-    throw err;
+
+  const data = await safeParseJsonResponse<{ reply?: string }>(
+    res,
+    'Unable to reach quiz assistant'
+  );
+
+  if (typeof data.reply !== 'string' || !data.reply.trim()) {
+    throw new Error('Quiz assistant returned an empty reply.');
   }
+
   return data.reply;
 }
 
 /**
  * Clearly-labeled Demo Mode generator used only when the student explicitly clicks
- * "Run in Demo Mode" or when Gemini is not configured.
+ * "Try Demo Mode". Never silently substituted for failed Gemini requests.
  */
 export function buildDemoQuiz(params: GenerateQuizParams): GeneratedQuiz {
   const topicLabel = params.topic.trim() || 'Core Study Concepts';
